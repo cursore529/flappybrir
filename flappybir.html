@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Telegram Calculator</title>
+    <!-- Подключаем скрипт Telegram WebApp -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            /* Переменные для светлой темы (по умолчанию) */
+            --bg-color: #f0f0f0;
+            --display-bg: #ffffff;
+            --text-color: #333;
+            --btn-bg: #e0e0e0;
+            --btn-text: #000;
+            --btn-op-bg: #d1d1d1;
+            --accent-color: #ff9800; /* Оранжевый */
+            --accent-text: #fff;
+        }
+
+        /* Темная тема */
+        body.dark-theme {
+            --bg-color: #1c1c1d;
+            --display-bg: #2c2c2e;
+            --text-color: #fff;
+            --btn-bg: #3a3a3c;
+            --btn-text: #fff;
+            --btn-op-bg: #48484a;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+            transition: background 0.3s;
+        }
+
+        /* Верхняя панель с переключателем темы */
+        .header {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 10px;
+        }
+
+        .theme-toggle {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 24px;
+            color: var(--text-color);
+        }
+
+        /* Экран калькулятора */
+        .display {
+            background-color: var(--display-bg);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+            text-align: right;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            flex-grow: 0;
+        }
+
+        #history {
+            font-size: 14px;
+            opacity: 0.6;
+            min-height: 20px;
+        }
+
+        #result {
+            font-size: 48px;
+            font-weight: bold;
+            word-wrap: break-word;
+        }
+
+        /* Сетка кнопок */
+        .keypad {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            flex-grow: 1;
+        }
+
+        button {
+            border: none;
+            border-radius: 12px;
+            font-size: 24px;
+            font-weight: 500;
+            cursor: pointer;
+            background-color: var(--btn-bg);
+            color: var(--btn-text);
+            transition: transform 0.1s, background-color 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        /* Стили для специальных кнопок */
+        .btn-op {
+            background-color: var(--btn-op-bg);
+            font-weight: bold;
+        }
+
+        .btn-action {
+            background-color: var(--accent-color);
+            color: var(--accent-text);
+            font-weight: bold;
+        }
+        
+        /* Кнопка 0 занимает две ячейки */
+        .btn-zero {
+            grid-column: span 2;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <button class="theme-toggle" id="themeBtn" onclick="toggleTheme()">🌙</button>
+    </div>
+
+    <div class="display">
+        <div id="history"></div>
+        <div id="result">0</div>
+    </div>
+
+    <div class="keypad">
+        <button class="btn-action" onclick="clearDisplay()">C</button>
+        <button class="btn-op" onclick="appendOperator('√')">√</button>
+        <button class="btn-op" onclick="appendOperator('^')">xʸ</button>
+        <button class="btn-op" onclick="appendOperator('/')">÷</button>
+
+        <button onclick="appendNumber('7')">7</button>
+        <button onclick="appendNumber('8')">8</button>
+        <button onclick="appendNumber('9')">9</button>
+        <button class="btn-op" onclick="appendOperator('*')">×</button>
+
+        <button onclick="appendNumber('4')">4</button>
+        <button onclick="appendNumber('5')">5</button>
+        <button onclick="appendNumber('6')">6</button>
+        <button class="btn-op" onclick="appendOperator('-')">−</button>
+
+        <button onclick="appendNumber('1')">1</button>
+        <button onclick="appendNumber('2')">2</button>
+        <button onclick="appendNumber('3')">3</button>
+        <button class="btn-op" onclick="appendOperator('+')">+</button>
+
+        <button class="btn-zero" onclick="appendNumber('0')">0</button>
+        <button onclick="appendNumber('.')">.</button>
+        <button class="btn-action" onclick="calculate()">=</button>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Развернуть на весь экран
+
+        // Проверка системной темы при запуске
+        if (tg.colorScheme === 'dark') {
+            document.body.classList.add('dark-theme');
+            document.getElementById('themeBtn').innerText = '☀️';
+        }
+
+        let currentInput = '0';
+        let previousInput = '';
+        let operator = null;
+        let resetScreen = false;
+
+        const resultDisplay = document.getElementById('result');
+        const historyDisplay = document.getElementById('history');
+
+        function updateDisplay() {
+            resultDisplay.innerText = currentInput;
+        }
+
+        function appendNumber(number) {
+            if (currentInput === '0' || resetScreen) {
+                currentInput = number;
+                resetScreen = false;
+            } else {
+                currentInput += number;
+            }
+            updateDisplay();
+        }
+
+        function appendOperator(op) {
+            if (op === '√') {
+                // Квадратный корень вычисляем сразу
+                try {
+                    const val = parseFloat(currentInput);
+                    if (val < 0) {
+                        currentInput = "Ошибка";
+                    } else {
+                        currentInput = Math.sqrt(val).toString();
+                    }
+                    resetScreen = true;
+                    updateDisplay();
+                } catch (e) {
+                    currentInput = "Ошибка";
+                    updateDisplay();
+                }
+                return;
+            }
+
+            if (operator !== null && !resetScreen) {
+                calculate();
+            }
+            previousInput = currentInput;
+            operator = op;
+            historyDisplay.innerText = `${currentInput} ${op}`;
+            resetScreen = true;
+        }
+
+        function clearDisplay() {
+            currentInput = '0';
+            previousInput = '';
+            operator = null;
+            historyDisplay.innerText = '';
+            updateDisplay();
+        }
+
+        function calculate() {
+            if (operator === null || resetScreen) return;
+
+            let a = parseFloat(previousInput);
+            let b = parseFloat(currentInput);
+            let result = 0;
+
+            switch (operator) {
+                case '+': result = a + b; break;
+                case '-': result = a - b; break;
+                case '*': result = a * b; break;
+                case '/': 
+                    if (b === 0) {
+                        currentInput = "Нельзя делить на 0";
+                        updateDisplay();
+                        operator = null;
+                        return;
+                    }
+                    result = a / b; 
+                    break;
+                case '^': result = Math.pow(a, b); break;
+            }
+
+            // Округляем длинные дроби
+            result = Math.round(result * 100000000) / 100000000;
+            
+            currentInput = result.toString();
+            historyDisplay.innerText = '';
+            operator = null;
+            resetScreen = true;
+            updateDisplay();
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('dark-theme');
+            const btn = document.getElementById('themeBtn');
+            
+            if (document.body.classList.contains('dark-theme')) {
+                btn.innerText = '☀️';
+                tg.setHeaderColor('#1c1c1d'); // Цвет шапки Telegram
+            } else {
+                btn.innerText = '🌙';
+                tg.setHeaderColor('#f0f0f0');
+            }
+        }
+    </script>
+</body>
+</html>
